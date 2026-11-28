@@ -562,15 +562,9 @@ input:checked + .slider-toggle:before { transform: translateX(18px); }
 .ring-stop-btn:hover { background: #c82333; transform: translateY(-1px); }
 .ring-stop-btn.stopped { background: var(--success); }
 .ring-stop-btn.stopped:hover { background: #218838; }
-.ring-cat-done-btn { background: var(--success); color: white; border: none; padding: 4px 10px; border-radius: 6px; font-size: 0.75rem; font-weight: 700; cursor: pointer; transition: var(--transition); display: inline-flex; align-items: center; gap: 4px; }
-.ring-cat-done-btn:hover { background: #218838; transform: translateY(-1px); }
-.ring-cat-done-btn.is-done { background: var(--gray); }
-.ring-cat-done-btn.is-done:hover { background: #5a6268; }
-.ring-cat-row.is-completed { opacity: 0.6; background: #f1f8e9 !important; }
-.ring-cat-row.is-completed td { text-decoration: line-through; color: var(--gray); }
 @media print {
 body { padding: 0; background: white; }
-.nav, .filters-card, .bracket-controls-bar, .floating-search, .floating-undo-btn, .toast, .selection-banner, .autosave-indicator, .bracket-header-actions, .drag-handle, .delete-btn, header, .tournament-status-banner, .phase-status-bar, .category-counter-bar { display: none !important; }
+.nav, .filters-card, .bracket-controls-bar, .floating-search, .floating-undo-btn, .toast, .selection-banner, .autosave-indicator, .bracket-header-actions, .drag-handle, .delete-btn, header, .tournament-status-banner, .phase-status-bar { display: none !important; }
 .container > .nav + .filters-card { display: none !important; }
 .a4-page { margin: 0 !important; box-shadow: none !important; page-break-after: always; width: 100%; padding: 5mm; }
 .a4-page:last-of-type { page-break-after: auto; }
@@ -596,7 +590,6 @@ body { padding: 0; background: white; }
 .round-config-body { grid-template-columns: 1fr; }
 .phase-status-bar .phase-info { flex-direction: column; align-items: flex-start; }
 .phase-actions { width: 100%; justify-content: center; }
-.category-counter-bar { flex-direction: column; align-items: stretch; }
 }
 </style>
 </head>
@@ -854,7 +847,7 @@ return best;
 }
 function getFallbackAgeGroup(discipline, gender) {
 const normGender = normalizeGender(gender);
-const allGroups = (categoryConfig[discipline]?.ageGroups || []).filter(g => g.is_active);
+const allGroups = (categoryConfig[discipline] && categoryConfig[discipline].ageGroups ? categoryConfig[discipline].ageGroups : []).filter(g => g.is_active);
 if (allGroups.length === 0) return null;
 const sameGender = allGroups.filter(g => normalizeGender(g.gender) === normGender);
 const pool = sameGender.length > 0 ? sameGender : allGroups;
@@ -864,7 +857,7 @@ return pool[Math.floor(pool.length / 2)];
 }
 function getAgeGroupForAge(age, discipline, gender) {
 const normGender = normalizeGender(gender);
-const allGroups = (categoryConfig[discipline]?.ageGroups || []).filter(g => g.is_active);
+const allGroups = (categoryConfig[discipline] && categoryConfig[discipline].ageGroups ? categoryConfig[discipline].ageGroups : []).filter(g => g.is_active);
 if (allGroups.length === 0) return null;
 let groups = allGroups.filter(g => normalizeGender(g.gender) === normGender);
 for (const g of groups) {
@@ -880,7 +873,7 @@ return getFallbackAgeGroup(discipline, gender);
 function findAgeGroupByName(name, discipline, gender) {
 if (!name) return null;
 const normGender = normalizeGender(gender);
-const allGroups = (categoryConfig[discipline]?.ageGroups || []).filter(g => g.is_active);
+const allGroups = (categoryConfig[discipline] && categoryConfig[discipline].ageGroups ? categoryConfig[discipline].ageGroups : []).filter(g => g.is_active);
 const lower = name.toLowerCase().trim();
 let match = allGroups.find(g => normalizeGender(g.gender) === normGender && g.display_name.toLowerCase() === lower);
 if (match) return match;
@@ -1550,8 +1543,8 @@ ringStatusData.forEach(rs => {
 ringStatusMap[rs.ring_id] = rs;
 });
 }
-const totalFights = (countsData || []).find(r => r.category_name === "total_fights")?.competitor_count || 0;
-const totalMinutes = (countsData || []).find(r => r.category_name === "total_time_minutes")?.competitor_count || 0;
+const totalFights = (countsData || []).find(r => r.category_name === "total_fights") ? ((countsData || []).find(r => r.category_name === "total_fights")).competitor_count || 0 : 0;
+const totalMinutes = (countsData || []).find(r => r.category_name === "total_time_minutes") ? ((countsData || []).find(r => r.category_name === "total_time_minutes")).competitor_count || 0 : 0;
 const byRing = {};
 assignmentsFilter.forEach(a => {
 if (!byRing[a.ring_number]) byRing[a.ring_number] = { categories: [], totalTime: 0, totalMatches: 0 };
@@ -1584,9 +1577,9 @@ html += '<div style="padding:40px;text-align:center;background:white;border-radi
 ringNumbers.forEach(ringNum => {
 const ring = byRing[ringNum];
 const ringInfo = (ringsData || []).find(r => r.id === ringNum);
-const ringName = ringInfo?.ring_name || "Ring " + ringNum;
-const ringId = ringInfo?.id || ringNum;
-const isStopped = ringStatusMap[ringId]?.is_stopped || false;
+const ringName = ringInfo ? ringInfo.ring_name : "Ring " + ringNum;
+const ringId = ringInfo ? ringInfo.id : ringNum;
+const isStopped = ringStatusMap[ringId] ? ringStatusMap[ringId].is_stopped : false;
 const pct = (ring.totalTime / maxTime) * 100;
 const balance = pct >= 90 ? "✅ Well balanced" : pct >= 70 ? "⚠️ Slight imbalance" : "❌ Imbalanced";
 let ringDone = 0;
@@ -3826,7 +3819,7 @@ const slot = detectDroppedSlot(matchBox, e.clientY);
 const slotRow = matchBox.querySelector('.player-row[data-slot="' + slot + '"]');
 if (slotRow) slotRow.classList.add("drop-hover-slot");
 }
-const winnerZone = elemBelow.closest(".winner-drop-zone, .placement_drop-zone");
+const winnerZone = elemBelow.closest(".winner-drop-zone, .placement-drop-zone");
 if (winnerZone) winnerZone.classList.add("drop-hover");
 }
 async function onDragHandleEnd(e) {
@@ -3837,12 +3830,12 @@ dragHandleState.ghost.remove();
 document.querySelectorAll(".player-row.swap-target").forEach(el => el.classList.remove("swap-target"));
 document.querySelectorAll(".match-box.bye-selected").forEach(el => el.classList.remove("bye-selected"));
 document.querySelectorAll(".player-row.drop-hover-slot").forEach(el => el.classList.remove("drop-hover-slot"));
-document.querySelectorAll(".winner-drop-zone.drop-hover, .placement_drop-zone.drop-hover").forEach(el => el.classList.remove("drop-hover"));
+document.querySelectorAll(".winner-drop-zone.drop-hover, .placement-drop-zone.drop-hover").forEach(el => el.classList.remove("drop-hover"));
 const elemBelow = document.elementFromPoint(e.clientX, e.clientY);
 const state = dragHandleState;
 dragHandleState = null;
 if (!elemBelow) return;
-const winnerZone = elemBelow.closest(".winner-drop-zone, .placement_drop-zone");
+const winnerZone = elemBelow.closest(".winner-drop-zone, .placement-drop-zone");
 if (winnerZone) {
 const page = winnerZone.closest(".a4-page");
 if (page) {
