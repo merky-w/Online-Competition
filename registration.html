@@ -513,10 +513,11 @@
       }
 
       function isFlagEnabled(val) {
-        if (val === true || val === 1) return true;
+        if (val === true || val === 1 || val === "1") return true;
+        if (val === false || val === 0 || val === "0") return false;
         if (typeof val === "string") {
           const s = val.trim().toLowerCase();
-          return s === "yes" || s === "true" || s === "1";
+          return s === "yes" || s === "true" || s === "1" || s === "y";
         }
         return false;
       }
@@ -526,7 +527,11 @@
           const { data: ageGroups, error: ageErr } = await supaClient
             .from("age_groups").select("*").order("order_priority", { ascending: true });
 
-          if (ageErr || !ageGroups || ageGroups.length === 0) {
+          if (ageErr) {
+            console.warn("age_groups query error:", ageErr);
+          }
+
+          if (!ageGroups || ageGroups.length === 0) {
             console.warn("No age_groups found, using fallback");
             return;
           }
@@ -538,6 +543,8 @@
             is_active: g.is_active !== false
           }));
 
+          console.log("Loaded age_groups:", normalizedGroups.map(g => ({ id: g.id, name: g.display_name, discipline: g.discipline })));
+
           const patternsGroups = normalizedGroups
             .filter(g => g.discipline === "patterns")
             .sort((a, b) => a.order_priority - b.order_priority);
@@ -548,12 +555,21 @@
           categoryConfig.patterns.ageGroups = patternsGroups;
           categoryConfig.sparring.ageGroups = sparringGroups;
 
+          console.log("Patterns age groups:", patternsGroups.length, "Sparring age groups:", sparringGroups.length);
+
           const pIds = patternsGroups.map(g => g.id);
           if (pIds.length > 0) {
-            const { data: pRanges } = await supaClient
+            const { data: pRanges, error: pErr } = await supaClient
               .from("patterns_kup_ranges").select("*").in("age_group_id", pIds).order("order_priority", { ascending: true });
+            
+            if (pErr) {
+              console.warn("patterns_kup_ranges query error:", pErr);
+            }
+            
             categoryConfig.patterns.kupRanges = {};
             if (pRanges) {
+              console.log("Loaded patterns_kup_ranges:", pRanges.length, "rows");
+              console.log("Sample row:", pRanges[0]);
               pRanges.forEach(r => {
                 if (!categoryConfig.patterns.kupRanges[r.age_group_id]) {
                   categoryConfig.patterns.kupRanges[r.age_group_id] = [];
@@ -561,6 +577,8 @@
                 categoryConfig.patterns.kupRanges[r.age_group_id].push(r);
               });
             }
+          } else {
+            console.warn("No patterns age group IDs found, skipping kup ranges load");
           }
 
           const sIds = sparringGroups.map(g => g.id);
@@ -654,24 +672,63 @@
         }
       }
 
+      // Helper to extract a value from an object trying multiple possible column names
+      function getField(obj, ...possibleNames) {
+        for (const name of possibleNames) {
+          if (obj[name] !== undefined && obj[name] !== null) return obj[name];
+        }
+        return null;
+      }
+
+      // Helper to generate a fallback belt label from kup/dan number
+      function beltLabelFromKupDan(kupDanNum) {
+        if (kupDanNum >= 1 && kupDanNum <= 10) {
+          return kupDanNum + " kup";
+        } else if (kupDanNum <= 0 && kupDanNum >= -5) {
+          return (1 - kupDanNum) + " dan";
+        }
+        return null;
+      }
+
       function getPatternsBeltLabel(kupDanNum, ageGroupId) {
-        const ranges = (categoryConfig.patterns.kupRanges[ageGroupId] || []).filter(r => r.is_active !== false);
-        if (ranges.length === 0) return null;
+        const rawRanges = categoryConfig.patterns.kupRanges[ageGroupId] || [];
+        
+        // Filter active ranges, trying multiple possible column names for the active flag
+        const ranges = rawRanges.filter(r => {
+          const activeVal = getField(r, 'is_active', 'active', 'enabled');
+          if (activeVal === false || activeVal === 0 || activeVal === "false" || activeVal === "no") return false;
+          return true;
+        });
+
         for (const r of ranges) {
-          const hasMin = r.min_kup !== null && r.min_kup !== undefined && r.min_kup !== "";
-          const hasMax = r.max_kup !== null && r.max_kup !== undefined && r.max_kup !== "";
+          // Try multiple possible column names for min/max kup
+          const minVal = getField(r, 'min_kup', 'kup_min', 'min_grade', 'min_rank', 'min_belt', 'from_kup');
+          const maxVal = getField(r, 'max_kup', 'kup_max', 'max_grade', 'max_rank', 'max_belt', 'to_kup');
+          
+          const hasMin = minVal !== null && minVal !== undefined && minVal !== "";
+          const hasMax = maxVal !== null && maxVal !== undefined && maxVal !== "";
           if (!hasMin && !hasMax) continue;
 
-          const minK = hasMin ? Number(r.min_kup) : -Infinity;
-          const maxK = hasMax ? Number(r.max_kup) : Infinity;
+          const minK = hasMin ? Number(minVal) : -Infinity;
+          const maxK = hasMax ? Number(maxVal) : Infinity;
           if (isNaN(minK) || isNaN(maxK)) continue;
 
           const hi = Math.max(minK, maxK);
           const lo = Math.min(minK, maxK);
           if (kupDanNum <= hi && kupDanNum >= lo) {
-            return r.display_name || r.label || r.name || null;
+            const label = getField(r, 'display_name', 'label', 'name', 'title', 'belt_name', 'category_name');
+            return label || beltLabelFromKupDan(kupDanNum);
           }
         }
+
+        // Fallback: if no range matched but we have a valid belt, generate a generic label
+        // This ensures patterns categories still show up even if kup_ranges table is empty/misconfigured
+        const fallbackLabel = beltLabelFromKupDan(kupDanNum);
+        if (fallbackLabel) {
+          console.log(`No matching kup range found for kupDanNum=${kupDanNum} in ageGroupId=${ageGroupId}, using fallback label: ${fallbackLabel}`);
+          return fallbackLabel;
+        }
+        
         return null;
       }
 
@@ -769,17 +826,14 @@
 
                 const nextAgeGroup = getNextAgeGroup(ageGroup, "patterns", genderStr);
                 if (nextAgeGroup) {
-                  const nextRanges = categoryConfig.patterns.kupRanges[nextAgeGroup.id];
-                  if (nextRanges && nextRanges.length > 0) {
-                    const beltInNextAge = getPatternsBeltLabel(kupDanNum, nextAgeGroup.id);
-                    if (beltInNextAge) {
-                      result.patterns.ageUp = {
-                        ageGroup: nextAgeGroup.display_name,
-                        ageGroupId: nextAgeGroup.id,
-                        beltLabel: beltInNextAge,
-                        fullCat: nextAgeGroup.display_name + " - " + beltInNextAge + " (" + genderLabel + ")"
-                      };
-                    }
+                  const beltInNextAge = getPatternsBeltLabel(kupDanNum, nextAgeGroup.id);
+                  if (beltInNextAge) {
+                    result.patterns.ageUp = {
+                      ageGroup: nextAgeGroup.display_name,
+                      ageGroupId: nextAgeGroup.id,
+                      beltLabel: beltInNextAge,
+                      fullCat: nextAgeGroup.display_name + " - " + beltInNextAge + " (" + genderLabel + ")"
+                    };
                   }
                 }
               }
